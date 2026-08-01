@@ -1,0 +1,3 @@
+bin/
+*.o
+ebpf/vmlinux.h
