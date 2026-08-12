@@ -9,7 +9,8 @@
 
 #include "kernelwatch.h"
 
-char LICENSE[] SEC("license") = "MIT";
+/* bpf_ringbuf_output and bpf_probe_read_user are GPL-only helpers */
+char LICENSE[] SEC("license") = "GPL";
 
 struct {
 	__uint(type, BPF_MAP_TYPE_RINGBUF);
