@@ -3,11 +3,12 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/signal"
-	"time"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
+	"github.com/cilium/ebpf/ringbuf"
+
+	"github.com/Yashik077/kernelwatch/internal/events"
 )
 
 func main() {
@@ -27,23 +28,33 @@ func main() {
 	}
 	defer coll.Close()
 
-	prog, ok := coll.Programs["hello_execve"]
-	if !ok {
-		fmt.Fprintln(os.Stderr, "hello_execve program not found")
-		os.Exit(1)
-	}
-	l, err := link.Tracepoint("syscalls", "sys_enter_execve", prog, nil)
+	l, err := link.Tracepoint("syscalls", "sys_enter_execve", coll.Programs["hello_execve"], nil)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "attach:", err)
 		os.Exit(1)
 	}
 	defer l.Close()
 
-	fmt.Println("attached, Ctrl-C to stop (tracing output: cat /sys/kernel/debug/tracing/trace_pipe)")
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt)
-	select {
-	case <-sig:
-	case <-time.After(10 * time.Second):
+	rd, err := ringbuf.NewReader(coll.Maps["events"])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ringbuf:", err)
+		os.Exit(1)
+	}
+	defer rd.Close()
+
+	fmt.Println("attached, waiting for exec events")
+	for {
+		rec, err := rd.Read()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "read:", err)
+			break
+		}
+		ev, err := events.Decode(rec.RawSample)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "decode:", err)
+			continue
+		}
+		fmt.Printf("exec pid=%d ppid=%d uid=%d comm=%s file=%s argv=%s\n",
+			ev.PID, ev.PPID, ev.UID, ev.Comm, ev.Filename, ev.Argv)
 	}
 }
