@@ -28,7 +28,7 @@ func main() {
 	}
 	defer coll.Close()
 
-	l, err := link.Tracepoint("syscalls", "sys_enter_execve", coll.Programs["hello_execve"], nil)
+	l, err := link.Tracepoint("syscalls", "sys_enter_execve", coll.Programs["trace_enter_execve"], nil)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "attach:", err)
 		os.Exit(1)
