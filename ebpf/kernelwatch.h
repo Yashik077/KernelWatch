@@ -4,11 +4,14 @@
 #define KW_MAX_COMM 16
 #define KW_MAX_FILENAME 128
 #define KW_MAX_ARGV 192
+#define KW_MAX_PATH 256
 
 /* event types (enum kw_event_type in events.go) */
 #define KW_EVENT_EXEC 1
+#define KW_EVENT_FILE_OPEN 2
+#define KW_EVENT_FILE_UNLINK 3
 
-/* 28 bytes for now, no flags yet */
+/* 32 bytes, flags is used for open/unlink flags */
 struct kw_hdr {
 	__u32 type;
 	__u32 pid;
@@ -16,6 +19,7 @@ struct kw_hdr {
 	__u32 uid;
 	__u64 ts_ns;
 	__s32 ret;
+	__u32 flags;
 };
 
 struct kw_exec_event {
@@ -23,6 +27,12 @@ struct kw_exec_event {
 	char comm[KW_MAX_COMM];
 	char filename[KW_MAX_FILENAME];
 	char argv[KW_MAX_ARGV];
+};
+
+struct kw_file_event {
+	struct kw_hdr hdr;
+	char comm[KW_MAX_COMM];
+	char path[KW_MAX_PATH];
 };
 
 #endif

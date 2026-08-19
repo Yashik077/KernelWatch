@@ -27,6 +27,7 @@ static __always_inline void fill_hdr(struct kw_hdr *h, __u32 type)
 	h->uid = bpf_get_current_uid_gid();
 	h->ts_ns = bpf_ktime_get_ns();
 	h->ret = 0;
+	h->flags = 0;
 }
 
 SEC("tracepoint/syscalls/sys_enter_execve")
@@ -49,6 +50,34 @@ int trace_enter_execve(struct trace_event_raw_sys_enter *ctx)
 	bpf_probe_read_user_str(ev.argv, sizeof(ev.argv), arg0);
 
 out:
+	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_enter_openat")
+int trace_enter_openat(struct trace_event_raw_sys_enter *ctx)
+{
+	struct kw_file_event ev = {};
+
+	fill_hdr(&ev.hdr, KW_EVENT_FILE_OPEN);
+	ev.hdr.flags = (__u32)ctx->args[2];
+	bpf_get_current_comm(&ev.comm, sizeof(ev.comm));
+	bpf_probe_read_user_str(ev.path, sizeof(ev.path), (const void *)ctx->args[1]);
+
+	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_enter_unlinkat")
+int trace_enter_unlinkat(struct trace_event_raw_sys_enter *ctx)
+{
+	struct kw_file_event ev = {};
+
+	fill_hdr(&ev.hdr, KW_EVENT_FILE_UNLINK);
+	ev.hdr.flags = (__u32)ctx->args[2];
+	bpf_get_current_comm(&ev.comm, sizeof(ev.comm));
+	bpf_probe_read_user_str(ev.path, sizeof(ev.path), (const void *)ctx->args[1]);
+
 	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
 	return 0;
 }
