@@ -1,0 +1,127 @@
+//go:build linux
+
+// Package loader loads the eBPF object, attaches the KernelWatch probes and
+// reads the event ring buffer.
+package loader
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/link"
+	"github.com/cilium/ebpf/ringbuf"
+	"golang.org/x/sys/unix"
+
+	"github.com/Yashik077/kernelwatch/internal/events"
+)
+
+type Config struct {
+	// ObjectPath is the compiled eBPF object (ebpf/kernelwatch.bpf.o).
+	ObjectPath string
+}
+
+type probe struct {
+	name   string // program (function) name in the object
+	kind   string // tracepoint | kprobe | kretprobe
+	group  string // tracepoint group
+	tp     string // tracepoint name
+	symbol string // kprobe symbol
+}
+
+var probes = []probe{
+	{name: "trace_enter_execve", kind: "tracepoint", group: "syscalls", tp: "sys_enter_execve"},
+	{name: "trace_enter_openat", kind: "tracepoint", group: "syscalls", tp: "sys_enter_openat"},
+	{name: "trace_enter_unlinkat", kind: "tracepoint", group: "syscalls", tp: "sys_enter_unlinkat"},
+}
+
+type Collector struct {
+	coll   *ebpf.Collection
+	links  []link.Link
+	reader *ringbuf.Reader
+	boot   time.Time
+}
+
+func New(cfg Config) (*Collector, error) {
+	spec, err := ebpf.LoadCollectionSpec(cfg.ObjectPath)
+	if err != nil {
+		return nil, fmt.Errorf("loader: read %s: %w", cfg.ObjectPath, err)
+	}
+	coll, err := ebpf.NewCollection(spec)
+	if err != nil {
+		return nil, fmt.Errorf("loader: load collection: %w", err)
+	}
+	c := &Collector{coll: coll}
+	for _, p := range probes {
+		prog, ok := coll.Programs[p.name]
+		if !ok {
+			c.Close()
+			return nil, fmt.Errorf("loader: program %q missing", p.name)
+		}
+		var l link.Link
+		switch p.kind {
+		case "tracepoint":
+			l, err = link.Tracepoint(p.group, p.tp, prog, nil)
+		case "kprobe":
+			l, err = link.Kprobe(p.symbol, prog, nil)
+		case "kretprobe":
+			l, err = link.Kretprobe(p.symbol, prog, nil)
+		default:
+			err = fmt.Errorf("unknown probe kind %q", p.kind)
+		}
+		if err != nil {
+			c.Close()
+			return nil, fmt.Errorf("loader: attach %s: %w", p.name, err)
+		}
+		c.links = append(c.links, l)
+	}
+	rd, err := ringbuf.NewReader(coll.Maps["events"])
+	if err != nil {
+		c.Close()
+		return nil, fmt.Errorf("loader: ring buffer: %w", err)
+	}
+	c.reader = rd
+	c.boot = bootTime()
+	return c, nil
+}
+
+// bootTime returns the wall clock time of boot (realtime minus monotonic).
+func bootTime() time.Time {
+	var real, mono unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_REALTIME, &real); err != nil {
+		return time.Now()
+	}
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &mono); err != nil {
+		return time.Now()
+	}
+	return time.Unix(real.Sec, real.Nsec).Add(-time.Duration(mono.Sec)*time.Second - time.Duration(mono.Nsec))
+}
+
+// Read blocks for the next event.
+func (c *Collector) Read() (events.Event, error) {
+	rec, err := c.reader.Read()
+	if err != nil {
+		return events.Event{}, err
+	}
+	ev, err := events.Decode(rec.RawSample)
+	if err != nil {
+		return events.Event{}, err
+	}
+	ev.TsNs = c.boot.Add(time.Duration(ev.TsNs)).UnixNano()
+	return ev, nil
+}
+
+// Close closes the reader, detaches the probes and frees the maps.
+func (c *Collector) Close() error {
+	if c.reader != nil {
+		c.reader.Close()
+	}
+	for i := len(c.links) - 1; i >= 0; i-- {
+		c.links[i].Close()
+	}
+	c.links = nil
+	if c.coll != nil {
+		c.coll.Close()
+	}
+	return nil
+}
