@@ -1,0 +1,14 @@
+# scratch notes
+
+## VM setup
+- ubuntu 24.04 cloud image, kernel 6.8, 2 vcpu
+- apt install clang llvm bpftool libbpf-dev
+- /sys/kernel/btf/vmlinux exists, good
+
+## probe wishlist
+- execve -> tracepoint works
+- open/unlink -> openat + unlinkat
+- connect/accept -> sys_enter_connect + sock:inet_sock_set_state
+- capability -> kprobe cap_capable (entry/exit pair)
+- module -> module:module_load tracepoint
+- lsm/task_fix_setuid -> only if CONFIG_BPF_LSM
