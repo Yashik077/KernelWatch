@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"time"
 )
 
 // Type identifies the kind of event. The numeric values match the
@@ -121,9 +120,6 @@ func need(raw []byte, size int) error {
 	return nil
 }
 
-// Time returns the event timestamp as a time.Time.
-func (e Event) Time() time.Time { return time.Unix(0, e.TsNs) }
-
 func cString(b []byte) string {
 	for i, c := range b {
 		if c == 0 {
@@ -132,3 +128,5 @@ func cString(b []byte) string {
 	}
 	return string(b)
 }
+
+// Net constants and decode helpers are extended as probes are added.

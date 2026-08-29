@@ -10,6 +10,8 @@
 #define KW_EVENT_EXEC 1
 #define KW_EVENT_FILE_OPEN 2
 #define KW_EVENT_FILE_UNLINK 3
+#define KW_EVENT_NET_CONNECT 5
+#define KW_MAX_ADDR 16
 
 /* 32 bytes, flags is used for open/unlink flags */
 struct kw_hdr {
@@ -33,6 +35,15 @@ struct kw_file_event {
 	struct kw_hdr hdr;
 	char comm[KW_MAX_COMM];
 	char path[KW_MAX_PATH];
+};
+
+struct kw_net_event {
+	struct kw_hdr hdr;
+	char comm[KW_MAX_COMM];
+	__u16 family;
+	__u16 port;
+	__u8 addr[KW_MAX_ADDR];
+	__u32 reserved;
 };
 
 #endif

@@ -9,6 +9,13 @@
 
 #include "kernelwatch.h"
 
+#ifndef AF_INET
+#define AF_INET 2
+#endif
+#ifndef AF_INET6
+#define AF_INET6 10
+#endif
+
 /* bpf_ringbuf_output and bpf_probe_read_user are GPL-only helpers */
 char LICENSE[] SEC("license") = "GPL";
 
@@ -64,6 +71,46 @@ int trace_enter_openat(struct trace_event_raw_sys_enter *ctx)
 	bpf_get_current_comm(&ev.comm, sizeof(ev.comm));
 	bpf_probe_read_user_str(ev.path, sizeof(ev.path), (const void *)ctx->args[1]);
 
+	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_enter_connect")
+int trace_enter_connect(struct trace_event_raw_sys_enter *ctx)
+{
+	struct kw_net_event ev = {};
+	const void *sockaddr = (const void *)ctx->args[1];
+	__u16 family = 0;
+
+	fill_hdr(&ev.hdr, KW_EVENT_NET_CONNECT);
+	bpf_get_current_comm(&ev.comm, sizeof(ev.comm));
+
+	if (!sockaddr)
+		goto out;
+	if (bpf_probe_read_user(&family, sizeof(family), sockaddr) < 0)
+		goto out;
+
+	if (family == AF_INET) {
+		struct sockaddr_in sin = {};
+
+		if (bpf_probe_read_user(&sin, sizeof(sin), sockaddr) < 0)
+			goto out;
+		ev.family = AF_INET;
+		ev.port = bpf_ntohs(sin.sin_port);
+		__builtin_memcpy(ev.addr, &sin.sin_addr, 4);
+	} else if (family == AF_INET6) {
+		struct sockaddr_in6 sin6 = {};
+
+		if (bpf_probe_read_user(&sin6, sizeof(sin6), sockaddr) < 0)
+			goto out;
+		ev.family = AF_INET6;
+		ev.port = bpf_ntohs(sin6.sin6_port);
+		__builtin_memcpy(ev.addr, &sin6.sin6_addr, 16);
+	} else {
+		goto out;
+	}
+
+out:
 	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
 	return 0;
 }
