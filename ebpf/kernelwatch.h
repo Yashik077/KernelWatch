@@ -11,6 +11,7 @@
 #define KW_EVENT_FILE_OPEN 2
 #define KW_EVENT_FILE_UNLINK 3
 #define KW_EVENT_NET_CONNECT 5
+#define KW_EVENT_NET_ACCEPT 6
 #define KW_MAX_ADDR 16
 
 /* 32 bytes, flags is used for open/unlink flags */

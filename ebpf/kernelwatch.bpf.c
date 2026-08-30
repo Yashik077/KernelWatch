@@ -115,6 +115,33 @@ out:
 	return 0;
 }
 
+SEC("tracepoint/sock/inet_sock_set_state")
+int trace_inet_sock_set_state(struct trace_event_raw_inet_sock_set_state *ctx)
+{
+	struct kw_net_event ev = {};
+
+	if (ctx->newstate != TCP_NEW_SYN_RECV)
+		return 0;
+
+	fill_hdr(&ev.hdr, KW_EVENT_NET_ACCEPT);
+	bpf_get_current_comm(&ev.comm, sizeof(ev.comm));
+	ev.family = ctx->family;
+
+	if (ctx->family == AF_INET) {
+		/* client side port from the tracepoint */
+		ev.port = ctx->sport;
+		__builtin_memcpy(ev.addr, ctx->saddr, 4);
+	} else if (ctx->family == AF_INET6) {
+		ev.port = ctx->sport;
+		__builtin_memcpy(ev.addr, ctx->saddr_v6, 16);
+	} else {
+		return 0;
+	}
+
+	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+	return 0;
+}
+
 SEC("tracepoint/syscalls/sys_enter_unlinkat")
 int trace_enter_unlinkat(struct trace_event_raw_sys_enter *ctx)
 {
