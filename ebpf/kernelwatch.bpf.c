@@ -24,6 +24,16 @@ struct {
 	__uint(max_entries, 1 << 20);
 } events SEC(".maps");
 
+/* capability number stored at kprobe entry, read again at kretprobe exit.
+ * key = tgid, value = capability. There is one slot per process, so nested
+ * capable() calls can overwrite each other (documented limitation). */
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 10240);
+	__type(key, __u32);
+	__type(value, __s32);
+} pending_caps SEC(".maps");
+
 static __always_inline void fill_hdr(struct kw_hdr *h, __u32 type)
 {
 	__u64 id = bpf_get_current_pid_tgid();
@@ -139,6 +149,36 @@ int trace_inet_sock_set_state(struct trace_event_raw_inet_sock_set_state *ctx)
 	}
 
 	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+	return 0;
+}
+
+SEC("kprobe/cap_capable")
+int kprobe_cap_capable(struct pt_regs *ctx)
+{
+	__u32 pid = bpf_get_current_pid_tgid() >> 32;
+	__s32 cap = (__s32)PT_REGS_PARM3(ctx);
+
+	bpf_map_update_elem(&pending_caps, &pid, &cap, BPF_ANY);
+	return 0;
+}
+
+SEC("kretprobe/cap_capable")
+int kretprobe_cap_capable(struct pt_regs *ctx)
+{
+	__u32 pid = bpf_get_current_pid_tgid() >> 32;
+	__s32 *cap = bpf_map_lookup_elem(&pending_caps, &pid);
+	struct kw_cap_event ev = {};
+
+	if (!cap)
+		return 0;
+
+	fill_hdr(&ev.hdr, KW_EVENT_CAP_CHECK);
+	ev.hdr.ret = (__s32)PT_REGS_RC(ctx);
+	ev.cap = *cap;
+	bpf_get_current_comm(&ev.comm, sizeof(ev.comm));
+
+	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+	bpf_map_delete_elem(&pending_caps, &pid);
 	return 0;
 }
 
