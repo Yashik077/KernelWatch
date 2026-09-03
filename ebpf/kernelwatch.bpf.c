@@ -138,11 +138,10 @@ int trace_inet_sock_set_state(struct trace_event_raw_inet_sock_set_state *ctx)
 	ev.family = ctx->family;
 
 	if (ctx->family == AF_INET) {
-		/* client side port from the tracepoint */
-		ev.port = ctx->sport;
+		ev.port = ctx->dport; /* tracepoint already gives host order */
 		__builtin_memcpy(ev.addr, ctx->saddr, 4);
 	} else if (ctx->family == AF_INET6) {
-		ev.port = ctx->sport;
+		ev.port = ctx->dport;
 		__builtin_memcpy(ev.addr, ctx->saddr_v6, 16);
 	} else {
 		return 0;
