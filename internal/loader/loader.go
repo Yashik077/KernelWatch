@@ -37,6 +37,7 @@ var probes = []probe{
 	{name: "trace_inet_sock_set_state", kind: "tracepoint", group: "sock", tp: "inet_sock_set_state"},
 	{name: "kprobe_cap_capable", kind: "kprobe", symbol: "cap_capable"},
 	{name: "kretprobe_cap_capable", kind: "kretprobe", symbol: "cap_capable"},
+	{name: "trace_module_load", kind: "tracepoint", group: "module", tp: "module_load"},
 }
 
 type Collector struct {

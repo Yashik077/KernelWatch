@@ -181,6 +181,20 @@ int kretprobe_cap_capable(struct pt_regs *ctx)
 	return 0;
 }
 
+SEC("tracepoint/module:module_load")
+int trace_module_load(struct trace_event_raw_module_load *ctx)
+{
+	struct kw_module_event ev = {};
+
+	fill_hdr(&ev.hdr, KW_EVENT_MODULE_LOAD);
+	ev.hdr.flags = ctx->tainted;
+	bpf_get_current_comm(&ev.comm, sizeof(ev.comm));
+	bpf_probe_read_kernel_str(ev.name, sizeof(ev.name), ctx->name);
+
+	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+	return 0;
+}
+
 SEC("tracepoint/syscalls/sys_enter_unlinkat")
 int trace_enter_unlinkat(struct trace_event_raw_sys_enter *ctx)
 {

@@ -13,6 +13,8 @@
 #define KW_EVENT_NET_CONNECT 5
 #define KW_EVENT_NET_ACCEPT 6
 #define KW_EVENT_CAP_CHECK 7
+#define KW_EVENT_MODULE_LOAD 8
+#define KW_MAX_MODULE 56
 #define KW_MAX_ADDR 16
 
 /* 32 bytes, flags is used for open/unlink flags */
@@ -53,6 +55,12 @@ struct kw_cap_event {
 	char comm[KW_MAX_COMM];
 	__s32 cap;
 	__u32 reserved;
+};
+
+struct kw_module_event {
+	struct kw_hdr hdr;
+	char comm[KW_MAX_COMM];
+	char name[KW_MAX_MODULE];
 };
 
 #endif
