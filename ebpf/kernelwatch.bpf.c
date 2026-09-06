@@ -195,6 +195,25 @@ int trace_module_load(struct trace_event_raw_module_load *ctx)
 	return 0;
 }
 
+/* ------------------------------------------------ LSM hook (optional)
+ * Requires CONFIG_BPF_LSM=y and "bpf" in the active LSM list. Always
+ * returns 0: KernelWatch observes, it never blocks. */
+
+SEC("lsm/task_fix_setuid")
+int lsm_task_fix_setuid(struct cred *new, const struct cred *old, int flags)
+{
+	struct kw_priv_event ev = {};
+
+	fill_hdr(&ev.hdr, KW_EVENT_PRIV_CHANGE);
+	ev.hdr.flags = (__u32)flags;
+	bpf_get_current_comm(&ev.comm, sizeof(ev.comm));
+	ev.old_uid = BPF_CORE_READ(old, uid.val);
+	ev.new_uid = BPF_CORE_READ(new, uid.val);
+
+	bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+	return 0;
+}
+
 SEC("tracepoint/syscalls/sys_enter_unlinkat")
 int trace_enter_unlinkat(struct trace_event_raw_sys_enter *ctx)
 {

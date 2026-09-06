@@ -14,6 +14,7 @@
 #define KW_EVENT_NET_ACCEPT 6
 #define KW_EVENT_CAP_CHECK 7
 #define KW_EVENT_MODULE_LOAD 8
+#define KW_EVENT_PRIV_CHANGE 9
 #define KW_MAX_MODULE 56
 #define KW_MAX_ADDR 16
 
@@ -61,6 +62,13 @@ struct kw_module_event {
 	struct kw_hdr hdr;
 	char comm[KW_MAX_COMM];
 	char name[KW_MAX_MODULE];
+};
+
+struct kw_priv_event {
+	struct kw_hdr hdr;
+	char comm[KW_MAX_COMM];
+	__u32 old_uid;
+	__u32 new_uid;
 };
 
 #endif
