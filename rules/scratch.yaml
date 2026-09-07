@@ -1,0 +1,9 @@
+# scratch, not loaded by default
+rules:
+  - id: TMP-1
+    title: whoami
+    severity: low
+    score: 5
+    match:
+      type: exec
+      filename_regex: '/whoami$'
