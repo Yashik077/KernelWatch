@@ -1,0 +1,48 @@
+version: 1
+
+rules:
+  - id: KW-101
+    title: shell or interpreter spawned by a network service
+    description: >-
+      A web server, PHP runtime or database process executes a shell, an
+      interpreter or a download tool. Classic webshell / exploit pattern.
+    severity: high
+    score: 80
+    match:
+      type: exec
+      comm_in: [nginx, apache2, httpd, php-fpm, php-fpm8.2, lighttpd, tomcat, mysqld, postgres]
+      filename_regex: '(^|/)(sh|bash|dash|zsh|python3?|perl|ruby|nc|ncat|socat|curl|wget)$'
+
+  - id: KW-102
+    title: system binary or config removed by a non-packager
+    description: >-
+      unlink of a file below /etc, /bin, /sbin, /lib, /usr/bin, /usr/sbin or
+      /boot by a process that is not a package manager.
+    severity: high
+    score: 85
+    match:
+      type: unlink
+      path_regex: '^/(etc|bin|sbin|lib|lib64|boot|usr/bin|usr/sbin|usr/lib)/'
+      comm_not_in: [dpkg, apt, apt-get, rpm, yum, dnf, apk, pacman, update-alternatives, snapd, systemd, ldconfig]
+
+  - id: KW-103
+    title: credential file opened
+    description: >-
+      Read access to password hashes, sudoers or private SSH keys. Common in
+      credential dumping and lateral movement.
+    severity: medium
+    score: 50
+    match:
+      type: open
+      path_regex: '^/(etc/shadow|etc/gshadow|etc/sudoers|etc/sudoers\.d/|root/\.ssh/|home/[^/]+\.ssh/id_)'
+
+  - id: KW-104
+    title: persistence location written
+    description: >-
+      A file is created in cron, systemd, ld.so.preload or an SSH
+      authorized_keys path.
+    severity: high
+    score: 70
+    match:
+      type: create
+      path_regex: '(^/etc/(cron|systemd|ld\.so\.preload)|^/var/spool/cron/|^/root/\.ssh/authorized_keys|/\.bashrc$)'
