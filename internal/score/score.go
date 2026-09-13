@@ -74,7 +74,10 @@ func (s *Scorer) Observe(ev events.Event, findings []rules.Finding) []Alert {
 	}
 	now := ev.Time()
 	st := s.states[ev.PID]
-	if st == nil {
+
+	// Start a fresh window if the process is new or has been quiet for
+	// longer than the window.
+	if st == nil || now.Sub(st.lastEvent) > s.cfg.Window {
 		st = &state{rules: make(map[string]struct{})}
 		s.states[ev.PID] = st
 	}
