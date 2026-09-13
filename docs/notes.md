@@ -12,3 +12,7 @@
 - capability -> kprobe cap_capable (entry/exit pair)
 - module -> module:module_load tracepoint
 - lsm/task_fix_setuid -> only if CONFIG_BPF_LSM
+
+## tried
+- sock:inet_sock_set_state works, accepts show up as TCP_NEW_SYN_RECV
+- sys_enter_open for the old syscall? no tracepoint on 6.x, ignore it
