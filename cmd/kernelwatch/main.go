@@ -2,32 +2,76 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
+	"time"
+
+	"github.com/cilium/ebpf/ringbuf"
 
 	"github.com/Yashik077/kernelwatch/internal/loader"
+	"github.com/Yashik077/kernelwatch/internal/output"
+	"github.com/Yashik077/kernelwatch/internal/rules"
+	"github.com/Yashik077/kernelwatch/internal/score"
 )
 
 func main() {
-	obj := "ebpf/kernelwatch.bpf.o"
-	if len(os.Args) > 1 {
-		obj = os.Args[1]
+	if len(os.Args) > 1 && os.Args[1] == "version" {
+		fmt.Println("kernelwatch 0.1.0-dev")
+		return
 	}
-	coll, err := loader.New(loader.Config{ObjectPath: obj})
+	os.Exit(cmdRun(os.Args[1:]))
+}
+
+func cmdRun(args []string) int {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	obj := fs.String("obj", "ebpf/kernelwatch.bpf.o", "compiled eBPF object")
+	rulesPath := fs.String("rules", "rules/default.yaml", "rule file")
+	format := fs.String("format", "text", "output format: json or text")
+	threshold := fs.Int("threshold", 70, "alert score threshold")
+	window := fs.Duration("window", 60*time.Second, "score accumulation window")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	engine, err := rules.LoadFile(*rulesPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kernelwatch:", err)
-		os.Exit(1)
+		return 1
+	}
+	w, err := output.New(os.Stdout, *format)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kernelwatch:", err)
+		return 1
+	}
+	coll, err := loader.New(loader.Config{ObjectPath: *obj})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kernelwatch:", err)
+		return 1
 	}
 	defer coll.Close()
 
-	fmt.Println("attached, waiting for events (Ctrl-C to stop)")
+	scorer := score.New(score.Config{Threshold: *threshold, Window: *window})
+	fmt.Fprintln(os.Stderr, "kernelwatch: collecting, press Ctrl-C to stop")
 	for {
 		ev, err := coll.Read()
 		if err != nil {
+			if !errors.Is(err, ringbuf.ErrClosed) {
+				fmt.Fprintln(os.Stderr, "kernelwatch: read:", err)
+			}
+			break
+		}
+		findings := engine.Match(ev)
+		if err := w.Event(ev, findings); err != nil {
 			fmt.Fprintln(os.Stderr, "kernelwatch:", err)
 			break
 		}
-		fmt.Printf("%s pid=%d ppid=%d uid=%d comm=%s %s\n",
-			ev.Type, ev.PID, ev.PPID, ev.UID, ev.Comm, ev.Summary())
+		for _, a := range scorer.Observe(ev, findings) {
+			if err := w.Alert(a, ev); err != nil {
+				fmt.Fprintln(os.Stderr, "kernelwatch:", err)
+			}
+		}
 	}
+	return 0
 }
