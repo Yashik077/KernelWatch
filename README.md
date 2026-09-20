@@ -1,20 +1,21 @@
 # KernelWatch
 
-Learning project: an eBPF based runtime monitor / EDR for Linux.
+Educational eBPF runtime monitor / EDR prototype for Linux.
 
-Goal for now: watch process execution and file/network activity from the
-kernel, send events to a small Go program and print them.
+## Build (rough)
 
-Plan:
+```sh
+make                  # builds ebpf/kernelwatch.bpf.o and bin/kernelwatch
+sudo ./bin/kernelwatch run -rules rules/default.yaml -format text
+```
 
-- eBPF programs with tracepoints / kprobes (and LSM hooks if the kernel has
-  BPF LSM) for execve, file open/unlink, connect/accept, capabilities and
-  module loads
-- ring buffer between kernel and user space
-- Go collector with a YAML rule engine and a simple anomaly score per pid
-- JSON output + a small Python script for summaries
-- measure own overhead, be honest about limitations
+Needs clang, bpftool, libbpf-dev, Go 1.24+ and root. Kernel 5.8+ with BTF.
+Tested only on my VM (kernel 6.8).
 
-Notes to self:
-- vmlinux.h from bpftool, need BTF on the kernel
-- ring buffer needs kernel >= 5.8
+## Status
+
+- exec, open, unlink, connect, accept events
+- capability and module probes
+- 4 starter rules in rules/default.yaml, per-pid score
+
+Kernelwacth is a prototype, do not run it on machines you care about.
