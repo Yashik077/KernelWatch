@@ -108,6 +108,7 @@ func (c *Collector) Read() (events.Event, error) {
 	if err != nil {
 		return events.Event{}, err
 	}
+	fmt.Printf("DEBUG sample size=%d\n", len(rec.RawSample))
 	ev, err := events.Decode(rec.RawSample)
 	if err != nil {
 		return events.Event{}, err
