@@ -6,6 +6,7 @@ package loader
 
 import (
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/cilium/ebpf"
@@ -45,7 +46,12 @@ type Collector struct {
 	links  []link.Link
 	reader *ringbuf.Reader
 	boot   time.Time
+
+	decodeErrs uint64
 }
+
+// DecodeErrors returns the number of samples that could not be decoded.
+func (c *Collector) DecodeErrors() uint64 { return c.decodeErrs }
 
 func New(cfg Config) (*Collector, error) {
 	spec, err := ebpf.LoadCollectionSpec(cfg.ObjectPath)
@@ -102,19 +108,25 @@ func bootTime() time.Time {
 	return time.Unix(real.Sec, real.Nsec).Add(-time.Duration(mono.Sec)*time.Second - time.Duration(mono.Nsec))
 }
 
-// Read blocks for the next event.
+// Read blocks until the next valid event arrives. Samples that fail to
+// decode are counted and skipped.
 func (c *Collector) Read() (events.Event, error) {
+	for {
 	rec, err := c.reader.Read()
 	if err != nil {
 		return events.Event{}, err
 	}
-	fmt.Printf("DEBUG sample size=%d\n", len(rec.RawSample))
 	ev, err := events.Decode(rec.RawSample)
 	if err != nil {
-		return events.Event{}, err
+		c.decodeErrs++
+		if c.decodeErrs <= 3 {
+			fmt.Fprintf(os.Stderr, "loader: decode error: %v (sample size %d)\n", err, len(rec.RawSample))
+		}
+		continue
 	}
 	ev.TsNs = c.boot.Add(time.Duration(ev.TsNs)).UnixNano()
 	return ev, nil
+	}
 }
 
 // Close closes the reader, detaches the probes and frees the maps.
