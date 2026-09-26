@@ -46,3 +46,14 @@ rules:
     match:
       type: create
       path_regex: '(^/etc/(cron|systemd|ld\.so\.preload)|^/var/spool/cron/|^/root/\.ssh/authorized_keys|/\.bashrc$)'
+
+  - id: KW-105
+    title: connection to a common backdoor port
+    description: >-
+      Outbound connect() to a port often used by reverse shells, C2
+      frameworks and bind shells. Check the process and the destination.
+    severity: high
+    score: 80
+    match:
+      type: connect
+      port_in: [1337, 4444, 5555, 6666, 9001, 44444]
