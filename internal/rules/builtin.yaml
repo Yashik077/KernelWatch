@@ -57,3 +57,27 @@ rules:
     match:
       type: connect
       port_in: [1337, 4444, 5555, 6666, 9001, 31337]
+
+  - id: KW-106
+    title: kernel module loaded outside of the module loader
+    description: >-
+      module_load tracepoint fired with a comm that is not modprobe/kmod/
+      udev. Loading a module directly (finit_module/insmod) is a strong
+      rootkit or persistence signal.
+    severity: critical
+    score: 95
+    match:
+      type: module
+      comm_not_in: [modprobe, kmod, insmod, systemd-udevd, udevadm, dracut]
+
+  - id: KW-107
+    title: high-risk capability check allowed
+    description: >-
+      A process successfully passed a capable() check for CAP_SYS_ADMIN or a
+      capability above it (CAP_SYS_ADMIN .. CAP_CHECKPOINT_RESTORE).
+    severity: medium
+    score: 45
+    match:
+      type: cap
+      cap_at_least: 21
+      ret_eq: 0
