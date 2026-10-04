@@ -24,6 +24,9 @@ func (c Config) withDefaults() Config {
 	if c.Window <= 0 {
 		c.Window = 60 * time.Second
 	}
+	if c.Cooldown <= 0 {
+		c.Cooldown = 30 * time.Second
+	}
 	if c.MaxTracked <= 0 {
 		c.MaxTracked = 4096
 	}
@@ -45,6 +48,7 @@ type Alert struct {
 type state struct {
 	score     int
 	lastEvent time.Time
+	lastAlert time.Time
 	comm      string
 	rules     map[string]struct{}
 	severity  rules.Severity
@@ -93,6 +97,9 @@ func (s *Scorer) Observe(ev events.Event, findings []rules.Finding) []Alert {
 	if st.score < s.cfg.Threshold {
 		return nil
 	}
+	if !st.lastAlert.IsZero() && st.lastEvent.Sub(st.lastAlert) < s.cfg.Cooldown {
+		return nil
+	}
 
 	ids := make([]string, 0, len(st.rules))
 	for id := range st.rules {
@@ -108,6 +115,7 @@ func (s *Scorer) Observe(ev events.Event, findings []rules.Finding) []Alert {
 	st.score = 0
 	st.rules = make(map[string]struct{})
 	st.severity = ""
+	st.lastAlert = now
 	s.alerts++
 	return []Alert{alert}
 }
