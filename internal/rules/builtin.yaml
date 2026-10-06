@@ -81,3 +81,15 @@ rules:
       type: cap
       cap_at_least: 21
       ret_eq: 0
+
+  - id: KW-109
+    title: shell deleting files in a temporary directory
+    description: >-
+      A shell or interpreter unlinks files below /tmp, /var/tmp or /dev/shm.
+      Possible staging cleanup or anti-forensics.
+    severity: low
+    score: 30
+    match:
+      type: unlink
+      path_regex: '^/(tmp|var/tmp|dev/shm)/'
+      comm_in: [sh, bash, dash, zsh, python, python3, perl, nc, ncat]
