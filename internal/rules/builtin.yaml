@@ -93,3 +93,14 @@ rules:
       type: unlink
       path_regex: '^/(tmp|var/tmp|dev/shm)/'
       comm_in: [sh, bash, dash, zsh, python, python3, perl, nc, ncat]
+
+  - id: KW-110
+    title: inbound connection on a non-standard high port from a shell
+    description: >-
+      An accept() served by a shell or interpreter is unusual. It can
+      indicate a bind shell. Generated from the accept tracepoint.
+    severity: medium
+    score: 55
+    match:
+      type: accept
+      comm_in: [sh, bash, dash, zsh, python, python3, perl, nc, ncat, socat]
