@@ -1,3 +1,11 @@
+# KernelWatch built-in rules
+#
+# These rules are embedded in the binary and are also copied to
+# rules/default.yaml for easy editing. See docs/RULES.md for the schema.
+#
+# Fields in "match" (all set fields must hold):
+#   type, comm_in, comm_not_in, filename_regex, path_regex, argv_regex,
+#   module_regex, port_in, cap_at_least, ret_eq, new_uid, uid_not_zero
 version: 1
 
 rules:
@@ -34,13 +42,13 @@ rules:
     score: 50
     match:
       type: open
-      path_regex: '^/(etc/shadow|etc/gshadow|etc/sudoers|etc/sudoers\.d/|root/\.ssh/|home/[^/]+\.ssh/id_)'
+      path_regex: '^/(etc/shadow|etc/gshadow|etc/sudoers|etc/sudoers\.d/|root/\.ssh/|home/[^/]+/\.ssh/id_)'
 
   - id: KW-104
     title: persistence location written
     description: >-
       A file is created in cron, systemd, ld.so.preload or an SSH
-      authorized_keys path.
+      authorized_keys path. The usual places attackers use to stay around.
     severity: high
     score: 70
     match:
@@ -82,6 +90,19 @@ rules:
       cap_at_least: 21
       ret_eq: 0
 
+  - id: KW-108
+    title: uid changed to root by an unexpected process
+    description: >-
+      setuid to uid 0 by a process that is not part of the normal
+      authentication / privilege tool set. Needs the optional LSM probe
+      (kernelwatch run -lsm).
+    severity: high
+    score: 75
+    match:
+      type: priv
+      new_uid: 0
+      comm_not_in: [sudo, su, login, passwd, sshd, systemd, cron, crond, pkexec, newgrp, gpasswd, chsh, chfn, sudoedit, dbus-daemon]
+
   - id: KW-109
     title: shell deleting files in a temporary directory
     description: >-
@@ -97,8 +118,9 @@ rules:
   - id: KW-110
     title: inbound connection on a non-standard high port from a shell
     description: >-
-      An accept() served by a shell or interpreter is unusual. It can
-      indicate a bind shell. Generated from the accept tracepoint.
+      An accept() on a high port that is served by a shell or interpreter is
+      unusual. It can indicate a bind shell. The event is generated from
+      the accept tracepoint of the server process.
     severity: medium
     score: 55
     match:
