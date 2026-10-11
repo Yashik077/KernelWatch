@@ -7,6 +7,7 @@ package loader
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/cilium/ebpf"
@@ -20,7 +21,12 @@ import (
 type Config struct {
 	// ObjectPath is the compiled eBPF object (ebpf/kernelwatch.bpf.o).
 	ObjectPath string
+	// EnableLSM attaches the optional lsm/task_fix_setuid program. It is
+	// skipped with a warning when the kernel has no BPF LSM support.
+	EnableLSM bool
 }
+
+const lsmProbeName = "lsm_task_fix_setuid"
 
 type probe struct {
 	name   string // program (function) name in the object
@@ -48,6 +54,8 @@ type Collector struct {
 	boot   time.Time
 
 	decodeErrs uint64
+	lsmEnabled bool
+	lsmSkipped string
 }
 
 // DecodeErrors returns the number of samples that could not be decoded.
@@ -86,6 +94,13 @@ func New(cfg Config) (*Collector, error) {
 		}
 		c.links = append(c.links, l)
 	}
+	if cfg.EnableLSM {
+		if err := c.attachLSM(); err != nil {
+			// LSM is optional: remember why it was skipped and continue.
+			c.lsmSkipped = err.Error()
+		}
+	}
+
 	rd, err := ringbuf.NewReader(coll.Maps["events"])
 	if err != nil {
 		c.Close()
@@ -95,6 +110,43 @@ func New(cfg Config) (*Collector, error) {
 	c.boot = bootTime()
 	return c, nil
 }
+
+func (c *Collector) attachLSM() error {
+	if !lsmSupported() {
+		return fmt.Errorf("kernel has no BPF LSM support (needs CONFIG_BPF_LSM=y and lsm=...,bpf on the cmdline)")
+	}
+	prog, ok := c.coll.Programs[lsmProbeName]
+	if !ok {
+		return fmt.Errorf("program %q missing from object", lsmProbeName)
+	}
+	l, err := link.AttachLSM(link.LSMOptions{Program: prog})
+	if err != nil {
+		return fmt.Errorf("attach %s: %w", lsmProbeName, err)
+	}
+	c.links = append(c.links, l)
+	c.lsmEnabled = true
+	return nil
+}
+
+// lsmSupported reports whether the kernel has BPF LSM enabled.
+func lsmSupported() bool {
+	data, err := os.ReadFile("/sys/kernel/security/lsm")
+	if err != nil {
+		return false
+	}
+	for _, name := range strings.Split(strings.TrimSpace(string(data)), ",") {
+		if name == "bpf" {
+			return true
+		}
+	}
+	return false
+}
+
+// LSMEnabled reports whether the optional LSM probe is attached.
+func (c *Collector) LSMEnabled() bool { return c.lsmEnabled }
+
+// LSMSkipped returns the reason why the LSM probe was not attached, or "".
+func (c *Collector) LSMSkipped() string { return c.lsmSkipped }
 
 // bootTime returns the wall clock time of boot (realtime minus monotonic).
 func bootTime() time.Time {
