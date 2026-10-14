@@ -31,6 +31,10 @@ func cmdRun(args []string) int {
 	format := fs.String("format", "text", "output format: json or text")
 	threshold := fs.Int("threshold", 70, "alert score threshold")
 	window := fs.Duration("window", 60*time.Second, "score accumulation window")
+	cooldown := fs.Duration("cooldown", 30*time.Second, "minimum time between alerts per pid")
+	enableLSM := fs.Bool("lsm", false, "attach the optional LSM task_fix_setuid probe")
+	ringKB := fs.Int("ring-kb", 0, "override ring buffer size in KiB (0 = object default)")
+	statsInterval := fs.Duration("stats-interval", 5*time.Second, "overhead stats interval (0 = off)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -45,14 +49,15 @@ func cmdRun(args []string) int {
 		fmt.Fprintln(os.Stderr, "kernelwatch:", err)
 		return 1
 	}
-	coll, err := loader.New(loader.Config{ObjectPath: *obj})
+	coll, err := loader.New(loader.Config{ObjectPath: *obj, EnableLSM: *enableLSM, RingSizeKB: *ringKB})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kernelwatch:", err)
 		return 1
 	}
 	defer coll.Close()
 
-	scorer := score.New(score.Config{Threshold: *threshold, Window: *window})
+	_, _, _ = cooldown, statsInterval, coll
+	scorer := score.New(score.Config{Threshold: *threshold, Window: *window, Cooldown: *cooldown})
 	fmt.Fprintln(os.Stderr, "kernelwatch: collecting, press Ctrl-C to stop")
 	for {
 		ev, err := coll.Read()
