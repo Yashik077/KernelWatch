@@ -29,6 +29,7 @@ func cmdRun(args []string) int {
 	obj := fs.String("obj", "ebpf/kernelwatch.bpf.o", "compiled eBPF object")
 	rulesPath := fs.String("rules", "rules/default.yaml", "rule file")
 	format := fs.String("format", "text", "output format: json or text")
+	outPath := fs.String("out", "-", "output file (- = stdout)")
 	threshold := fs.Int("threshold", 70, "alert score threshold")
 	window := fs.Duration("window", 60*time.Second, "score accumulation window")
 	cooldown := fs.Duration("cooldown", 30*time.Second, "minimum time between alerts per pid")
@@ -44,11 +45,12 @@ func cmdRun(args []string) int {
 		fmt.Fprintln(os.Stderr, "kernelwatch:", err)
 		return 1
 	}
-	w, err := output.New(os.Stdout, *format)
+	w, err := output.Open(*outPath, *format)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kernelwatch:", err)
 		return 1
 	}
+	defer w.Close()
 	coll, err := loader.New(loader.Config{ObjectPath: *obj, EnableLSM: *enableLSM, RingSizeKB: *ringKB})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kernelwatch:", err)

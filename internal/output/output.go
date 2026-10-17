@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ type Record struct {
 type Writer struct {
 	enc    *json.Encoder
 	w      io.Writer
+	closer io.Closer
 	format string
 }
 
@@ -76,4 +78,30 @@ func (w *Writer) Alert(a score.Alert, ev events.Event) error {
 	_, err := fmt.Fprintf(w.w, "%s ALERT %-6s pid=%d comm=%s score=%d rules=%s (%s)\n",
 		ts, a.Severity, a.PID, a.Comm, a.Score, strings.Join(a.Rules, ","), a.Details)
 	return err
+}
+
+// Open opens path for appending and wraps it. "-" and "" mean stdout.
+func Open(path, format string) (*Writer, error) {
+	if path == "" || path == "-" {
+		return New(os.Stdout, format)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("output: open %s: %w", path, err)
+	}
+	w, err := New(f, format)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	w.closer = f
+	return w, nil
+}
+
+// Close closes the underlying file, if the writer owns one.
+func (w *Writer) Close() error {
+	if w.closer != nil {
+		return w.closer.Close()
+	}
+	return nil
 }
