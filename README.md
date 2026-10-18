@@ -7,7 +7,11 @@ Educational eBPF runtime monitor / EDR prototype for Linux.
 ```sh
 make                  # builds ebpf/kernelwatch.bpf.o and bin/kernelwatch
 sudo ./bin/kernelwatch run -rules rules/default.yaml -format text
+sudo ./bin/kernelwatch run -format json -out /tmp/kw.jsonl
 ```
+
+Flags: `-obj`, `-rules`, `-format json|text`, `-out`, `-threshold`, `-window`,
+`-stats-interval`.
 
 Needs clang, bpftool, libbpf-dev, Go 1.24+ and root. Kernel 5.8+ with BTF.
 Tested only on my VM (kernel 6.8).
