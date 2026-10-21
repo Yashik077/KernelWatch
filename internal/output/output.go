@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Yashik077/kernelwatch/internal/events"
@@ -27,6 +28,7 @@ type Record struct {
 }
 
 type Writer struct {
+	mu     sync.Mutex
 	enc    *json.Encoder
 	w      io.Writer
 	closer io.Closer
@@ -53,6 +55,8 @@ func New(w io.Writer, format string) (*Writer, error) {
 
 // Event writes an event together with the findings that matched it.
 func (w *Writer) Event(ev events.Event, findings []rules.Finding) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.format == "json" {
 		return w.enc.Encode(Record{Kind: KindEvent, Event: &ev, Findings: findings})
 	}
@@ -71,6 +75,8 @@ func (w *Writer) Event(ev events.Event, findings []rules.Finding) error {
 
 // Alert writes an alert record.
 func (w *Writer) Alert(a score.Alert, ev events.Event) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.format == "json" {
 		return w.enc.Encode(Record{Kind: KindAlert, Event: &ev, Alert: &a})
 	}
