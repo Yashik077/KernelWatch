@@ -83,6 +83,7 @@ func Decode(raw []byte) (Event, error) {
 	if len(raw) < HeaderSize {
 		return Event{}, fmt.Errorf("%w: header needs %d bytes, got %d", ErrShortSample, HeaderSize, len(raw))
 	}
+	// (kept the explicit sizes so decode errors point at the struct)
 	le := binary.LittleEndian
 	ev := Event{
 		Type:  Type(le.Uint32(raw[0:4])),
