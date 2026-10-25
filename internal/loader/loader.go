@@ -24,6 +24,9 @@ type Config struct {
 	// EnableLSM attaches the optional lsm/task_fix_setuid program. It is
 	// skipped with a warning when the kernel has no BPF LSM support.
 	EnableLSM bool
+	// RingSizeKB overrides the size of the events ring buffer. Zero keeps
+	// the size compiled into the object.
+	RingSizeKB int
 }
 
 const lsmProbeName = "lsm_task_fix_setuid"
@@ -66,6 +69,14 @@ func New(cfg Config) (*Collector, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loader: read %s: %w", cfg.ObjectPath, err)
 	}
+	if cfg.RingSizeKB > 0 {
+		ringMap, ok := spec.Maps["events"]
+		if !ok {
+			return nil, fmt.Errorf("loader: object has no 'events' map")
+		}
+		ringMap.MaxEntries = uint32(cfg.RingSizeKB) * 1024
+	}
+
 	coll, err := ebpf.NewCollection(spec)
 	if err != nil {
 		return nil, fmt.Errorf("loader: load collection: %w", err)

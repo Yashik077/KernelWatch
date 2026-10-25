@@ -19,9 +19,10 @@
 /* bpf_ringbuf_output and bpf_probe_read_user are GPL-only helpers */
 char LICENSE[] SEC("license") = "GPL";
 
+/* 8 MiB ring buffer by default (2 MiB was too small under load). */
 struct {
 	__uint(type, BPF_MAP_TYPE_RINGBUF);
-	__uint(max_entries, 1 << 20);
+	__uint(max_entries, 1 << 23);
 } events SEC(".maps");
 
 /* capability number stored at kprobe entry, read again at kretprobe exit.
