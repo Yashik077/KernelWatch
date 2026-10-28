@@ -97,7 +97,7 @@ func (s *Scorer) Observe(ev events.Event, findings []rules.Finding) []Alert {
 	if st.score < s.cfg.Threshold {
 		return nil
 	}
-	if !st.lastAlert.IsZero() && st.lastEvent.Sub(st.lastAlert) < s.cfg.Cooldown {
+	if !st.lastAlert.IsZero() && now.Sub(st.lastAlert) < s.cfg.Cooldown {
 		return nil
 	}
 
