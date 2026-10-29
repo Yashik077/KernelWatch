@@ -20,3 +20,8 @@
 ## ring buffer
 - 2 MiB ring buffer drops samples during `make -j8` (lots of openat)
   bumped to 8 MiB in the bpf program, -ring-kb overrides from the cli
+
+## todo
+- cap_capable: nested capable() calls in one process share the pending_caps
+  slot, keep an eye on missing cap events
+- write docs/limitations before calling this done
