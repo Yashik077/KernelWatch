@@ -11,6 +11,7 @@ import (
 	"github.com/cilium/ebpf/ringbuf"
 
 	"github.com/Yashik077/kernelwatch/internal/loader"
+	"github.com/Yashik077/kernelwatch/internal/metrics"
 	"github.com/Yashik077/kernelwatch/internal/output"
 	"github.com/Yashik077/kernelwatch/internal/rules"
 	"github.com/Yashik077/kernelwatch/internal/score"
@@ -58,9 +59,12 @@ func cmdRun(args []string) int {
 	}
 	defer coll.Close()
 
-	_, _, _ = cooldown, statsInterval, coll
+	_ = statsInterval
+	_ = cooldown
+	sampler := metrics.NewSampler()
 	scorer := score.New(score.Config{Threshold: *threshold, Window: *window, Cooldown: *cooldown})
 	fmt.Fprintln(os.Stderr, "kernelwatch: collecting, press Ctrl-C to stop")
+	var eventsTotal uint64
 	for {
 		ev, err := coll.Read()
 		if err != nil {
@@ -68,6 +72,14 @@ func cmdRun(args []string) int {
 				fmt.Fprintln(os.Stderr, "kernelwatch: read:", err)
 			}
 			break
+		}
+		eventsTotal++
+		if eventsTotal%1000 == 0 {
+			snap := sampler.Take(eventsTotal, scorer.Alerts(), time.Now())
+			if err := w.Stats(snap); err != nil {
+				fmt.Fprintln(os.Stderr, "kernelwatch:", err)
+			}
+			fmt.Fprintf(os.Stderr, "kernelwatch: %s\n", metrics.FormatSnapshot(snap))
 		}
 		findings := engine.Match(ev)
 		if err := w.Event(ev, findings); err != nil {
