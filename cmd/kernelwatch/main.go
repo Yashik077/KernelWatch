@@ -13,16 +13,63 @@ import (
 	"github.com/Yashik077/kernelwatch/internal/loader"
 	"github.com/Yashik077/kernelwatch/internal/metrics"
 	"github.com/Yashik077/kernelwatch/internal/output"
+	"github.com/Yashik077/kernelwatch/internal/replay"
 	"github.com/Yashik077/kernelwatch/internal/rules"
 	"github.com/Yashik077/kernelwatch/internal/score"
+	"github.com/Yashik077/kernelwatch/internal/version"
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "version" {
-		fmt.Println("kernelwatch 0.1.0-dev")
-		return
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: kernelwatch <run|replay|version> [flags]")
+		os.Exit(2)
 	}
-	os.Exit(cmdRun(os.Args[1:]))
+	switch os.Args[1] {
+	case "run":
+		os.Exit(cmdRun(os.Args[2:]))
+	case "replay":
+		os.Exit(cmdReplay(os.Args[2:]))
+	case "version":
+		fmt.Println("kernelwatch " + version.Version)
+	default:
+		fmt.Fprintf(os.Stderr, "kernelwatch: unknown command %q\n", os.Args[1])
+		os.Exit(2)
+	}
+}
+
+func cmdReplay(args []string) int {
+	fs := flag.NewFlagSet("replay", flag.ContinueOnError)
+	trace := fs.String("trace", "testdata/trace_attack.jsonl", "JSONL event trace to replay")
+	rulesPath := fs.String("rules", "rules/default.yaml", "rule file")
+	format := fs.String("format", "text", "output format: json or text")
+	outPath := fs.String("out", "-", "output file (- = stdout)")
+	threshold := fs.Int("threshold", 70, "alert score threshold")
+	window := fs.Duration("window", 60*time.Second, "score accumulation window")
+	cooldown := fs.Duration("cooldown", 30*time.Second, "minimum time between alerts per pid")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	engine, err := rules.LoadFile(*rulesPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kernelwatch replay:", err)
+		return 1
+	}
+	w, err := output.Open(*outPath, *format)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kernelwatch replay:", err)
+		return 1
+	}
+	defer w.Close()
+	scorer := score.New(score.Config{Threshold: *threshold, Window: *window, Cooldown: *cooldown})
+	res, err := replay.Run(replay.Options{
+		TracePath: *trace, Engine: engine, Scorer: scorer, Writer: w, EmitStats: true,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kernelwatch replay:", err)
+		return 1
+	}
+	fmt.Fprint(os.Stderr, replay.FormatSummary(res))
+	return 0
 }
 
 func cmdRun(args []string) int {
