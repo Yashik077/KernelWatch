@@ -146,7 +146,7 @@ func Run(opts Options) (Result, error) {
 // FormatSummary renders the human readable replay summary.
 func FormatSummary(res Result) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "replay: %d events, %d alerts, %d seconds\n",
+	fmt.Fprintf(&b, "replay: %d events, %d alerts, %.2f seconds\n",
 		res.Events, res.Alerts, res.DurationMs/1000)
 	if len(res.RuleHits) > 0 {
 		ids := make([]string, 0, len(res.RuleHits))
