@@ -1,10 +1,11 @@
 //go:build linux
 
 // Package loader loads the eBPF object, attaches the KernelWatch probes and
-// reads the event ring buffer.
+// reads the event ring buffer. It only builds on Linux.
 package loader
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/Yashik077/kernelwatch/internal/events"
 )
 
+// Config controls which probes are attached and how big the ring buffer is.
 type Config struct {
 	// ObjectPath is the compiled eBPF object (ebpf/kernelwatch.bpf.o).
 	ObjectPath string
@@ -25,20 +27,23 @@ type Config struct {
 	// skipped with a warning when the kernel has no BPF LSM support.
 	EnableLSM bool
 	// RingSizeKB overrides the size of the events ring buffer. Zero keeps
-	// the size compiled into the object.
+	// the size compiled into the object (8192 KiB).
 	RingSizeKB int
 }
 
-const lsmProbeName = "lsm_task_fix_setuid"
-
+// probe describes one program of the object and where it attaches.
 type probe struct {
-	name   string // program (function) name in the object
-	kind   string // tracepoint | kprobe | kretprobe
-	group  string // tracepoint group
-	tp     string // tracepoint name
-	symbol string // kprobe symbol
+	name string // program (function) name in the object
+	kind string // tracepoint | kprobe | kretprobe | lsm
+	// tracepoint only
+	group string
+	tp    string
+	// kprobe / kretprobe only
+	symbol string
 }
 
+// probes lists every program in ebpf/kernelwatch.bpf.c except the LSM hook,
+// which is attached separately.
 var probes = []probe{
 	{name: "trace_enter_execve", kind: "tracepoint", group: "syscalls", tp: "sys_enter_execve"},
 	{name: "trace_enter_openat", kind: "tracepoint", group: "syscalls", tp: "sys_enter_openat"},
@@ -50,45 +55,81 @@ var probes = []probe{
 	{name: "trace_module_load", kind: "tracepoint", group: "module", tp: "module_load"},
 }
 
+const lsmProbeName = "lsm_task_fix_setuid"
+
+// Collector owns the loaded collection, the attached links and the ring
+// buffer reader.
 type Collector struct {
 	coll   *ebpf.Collection
 	links  []link.Link
 	reader *ringbuf.Reader
-	boot   time.Time
 
-	decodeErrs uint64
+	bootTime   time.Time
+	attached   []string
 	lsmEnabled bool
 	lsmSkipped string
+	decodeErrs uint64
+	closed     bool
 }
 
-// DecodeErrors returns the number of samples that could not be decoded.
-func (c *Collector) DecodeErrors() uint64 { return c.decodeErrs }
-
+// New loads the object, attaches the probes and opens the ring buffer.
+// It needs root (or CAP_BPF + CAP_PERFMON + CAP_SYS_ADMIN on newer kernels).
 func New(cfg Config) (*Collector, error) {
+	if os.Geteuid() != 0 {
+		return nil, errors.New("loader: kernelwatch needs root (try: sudo kernelwatch run)")
+	}
+	if cfg.ObjectPath == "" {
+		return nil, errors.New("loader: object path is empty")
+	}
+
 	spec, err := ebpf.LoadCollectionSpec(cfg.ObjectPath)
 	if err != nil {
-		return nil, fmt.Errorf("loader: read %s: %w", cfg.ObjectPath, err)
+		return nil, fmt.Errorf("loader: read %s: %w (did you run `make bpf`?)", cfg.ObjectPath, err)
 	}
 	if cfg.RingSizeKB > 0 {
 		ringMap, ok := spec.Maps["events"]
 		if !ok {
-			return nil, fmt.Errorf("loader: object has no 'events' map")
+			return nil, errors.New("loader: object has no 'events' map")
 		}
 		ringMap.MaxEntries = uint32(cfg.RingSizeKB) * 1024
 	}
 
 	coll, err := ebpf.NewCollection(spec)
 	if err != nil {
-		return nil, fmt.Errorf("loader: load collection: %w", err)
+		return nil, fmt.Errorf("loader: load eBPF collection: %w", err)
 	}
+
 	c := &Collector{coll: coll}
+	if err := c.attachAll(cfg); err != nil {
+		c.Close()
+		return nil, err
+	}
+
+	ringMap, ok := coll.Maps["events"]
+	if !ok {
+		c.Close()
+		return nil, errors.New("loader: object has no 'events' map")
+	}
+	rd, err := ringbuf.NewReader(ringMap)
+	if err != nil {
+		c.Close()
+		return nil, fmt.Errorf("loader: open ring buffer: %w", err)
+	}
+	c.reader = rd
+	c.bootTime = bootTime()
+	return c, nil
+}
+
+func (c *Collector) attachAll(cfg Config) error {
 	for _, p := range probes {
-		prog, ok := coll.Programs[p.name]
+		prog, ok := c.coll.Programs[p.name]
 		if !ok {
-			c.Close()
-			return nil, fmt.Errorf("loader: program %q missing", p.name)
+			return fmt.Errorf("loader: program %q missing from object", p.name)
 		}
-		var l link.Link
+		var (
+			l   link.Link
+			err error
+		)
 		switch p.kind {
 		case "tracepoint":
 			l, err = link.Tracepoint(p.group, p.tp, prog, nil)
@@ -100,31 +141,31 @@ func New(cfg Config) (*Collector, error) {
 			err = fmt.Errorf("unknown probe kind %q", p.kind)
 		}
 		if err != nil {
-			c.Close()
-			return nil, fmt.Errorf("loader: attach %s: %w", p.name, err)
+			return fmt.Errorf("loader: attach %s (%s %s/%s): %w", p.name, p.kind, p.group, p.tpOrSymbol(), err)
 		}
 		c.links = append(c.links, l)
+		c.attached = append(c.attached, p.name)
 	}
+
 	if cfg.EnableLSM {
 		if err := c.attachLSM(); err != nil {
 			// LSM is optional: remember why it was skipped and continue.
 			c.lsmSkipped = err.Error()
 		}
 	}
+	return nil
+}
 
-	rd, err := ringbuf.NewReader(coll.Maps["events"])
-	if err != nil {
-		c.Close()
-		return nil, fmt.Errorf("loader: ring buffer: %w", err)
+func (p probe) tpOrSymbol() string {
+	if p.kind == "tracepoint" {
+		return p.tp
 	}
-	c.reader = rd
-	c.boot = bootTime()
-	return c, nil
+	return p.symbol
 }
 
 func (c *Collector) attachLSM() error {
 	if !lsmSupported() {
-		return fmt.Errorf("kernel has no BPF LSM support (needs CONFIG_BPF_LSM=y and lsm=...,bpf on the cmdline)")
+		return errors.New("kernel has no BPF LSM support (needs CONFIG_BPF_LSM=y and lsm=...,bpf on the cmdline)")
 	}
 	prog, ok := c.coll.Programs[lsmProbeName]
 	if !ok {
@@ -135,6 +176,7 @@ func (c *Collector) attachLSM() error {
 		return fmt.Errorf("attach %s: %w", lsmProbeName, err)
 	}
 	c.links = append(c.links, l)
+	c.attached = append(c.attached, lsmProbeName)
 	c.lsmEnabled = true
 	return nil
 }
@@ -153,13 +195,9 @@ func lsmSupported() bool {
 	return false
 }
 
-// LSMEnabled reports whether the optional LSM probe is attached.
-func (c *Collector) LSMEnabled() bool { return c.lsmEnabled }
-
-// LSMSkipped returns the reason why the LSM probe was not attached, or "".
-func (c *Collector) LSMSkipped() string { return c.lsmSkipped }
-
-// bootTime returns the wall clock time of boot (realtime minus monotonic).
+// bootTime returns the wall clock time at which the system booted, derived
+// from CLOCK_REALTIME minus CLOCK_MONOTONIC. Event timestamps from the kernel
+// (bpf_ktime_get_ns, monotonic) are added to this value.
 func bootTime() time.Time {
 	var real, mono unix.Timespec
 	if err := unix.ClockGettime(unix.CLOCK_REALTIME, &real); err != nil {
@@ -172,37 +210,63 @@ func bootTime() time.Time {
 }
 
 // Read blocks until the next valid event arrives. Samples that fail to
-// decode are counted and skipped.
+// decode are counted and skipped. When Close is called, Read returns
+// ringbuf.ErrClosed.
 func (c *Collector) Read() (events.Event, error) {
 	for {
-	rec, err := c.reader.Read()
-	if err != nil {
-		return events.Event{}, err
-	}
-	ev, err := events.Decode(rec.RawSample)
-	if err != nil {
-		c.decodeErrs++
-		if c.decodeErrs <= 3 {
-			fmt.Fprintf(os.Stderr, "loader: decode error: %v (sample size %d)\n", err, len(rec.RawSample))
+		rec, err := c.reader.Read()
+		if err != nil {
+			return events.Event{}, err
 		}
-		continue
-	}
-	ev.TsNs = c.boot.Add(time.Duration(ev.TsNs)).UnixNano()
-	return ev, nil
+		ev, err := events.Decode(rec.RawSample)
+		if err != nil {
+			c.decodeErrs++
+			if c.decodeErrs <= 3 {
+				fmt.Fprintf(os.Stderr, "loader: decode error: %v (sample size %d)\n", err, len(rec.RawSample))
+			}
+			continue
+		}
+		// kernel monotonic -> wall clock
+		ev.TsNs = c.bootTime.Add(time.Duration(ev.TsNs)).UnixNano()
+		return ev, nil
 	}
 }
 
-// Close closes the reader, detaches the probes and frees the maps.
+// Attached returns the names of the attached probes.
+func (c *Collector) Attached() []string { return append([]string(nil), c.attached...) }
+
+// LSMEnabled reports whether the optional LSM probe is attached.
+func (c *Collector) LSMEnabled() bool { return c.lsmEnabled }
+
+// LSMSkipped returns the reason why the LSM probe was not attached, or "".
+func (c *Collector) LSMSkipped() string { return c.lsmSkipped }
+
+// DecodeErrors returns the number of ring buffer samples that could not be
+// decoded.
+func (c *Collector) DecodeErrors() uint64 { return c.decodeErrs }
+
+// Close closes the ring buffer, detaches all probes and frees the maps.
+// It is safe to call more than once.
 func (c *Collector) Close() error {
+	if c.closed {
+		return nil
+	}
+	c.closed = true
+
+	var firstErr error
 	if c.reader != nil {
-		c.reader.Close()
+		if err := c.reader.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
 	for i := len(c.links) - 1; i >= 0; i-- {
-		c.links[i].Close()
+		if err := c.links[i].Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
 	c.links = nil
 	if c.coll != nil {
 		c.coll.Close()
 	}
-	return nil
+	return firstErr
 }
