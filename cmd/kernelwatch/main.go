@@ -2,10 +2,12 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"text/tabwriter"
 	"time"
 
 	"github.com/cilium/ebpf/ringbuf"
@@ -29,12 +31,49 @@ func main() {
 		os.Exit(cmdRun(os.Args[2:]))
 	case "replay":
 		os.Exit(cmdReplay(os.Args[2:]))
+	case "rules":
+		os.Exit(cmdRules(os.Args[2:]))
 	case "version":
-		fmt.Println("kernelwatch " + version.Version)
+		fmt.Println(version.Name + " " + version.Version)
 	default:
 		fmt.Fprintf(os.Stderr, "kernelwatch: unknown command %q\n", os.Args[1])
 		os.Exit(2)
 	}
+}
+
+func cmdRules(args []string) int {
+	fs := flag.NewFlagSet("rules", flag.ContinueOnError)
+	rulesPath := fs.String("rules", "", "rule file (empty = built-in rules)")
+	format := fs.String("format", "table", "output format: table or json")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	engine := rules.LoadBuiltin()
+	if *rulesPath != "" {
+		var err error
+		engine, err = rules.LoadFile(*rulesPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "kernelwatch rules:", err)
+			return 1
+		}
+	}
+	if *format == "json" {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		enc.Encode(engine.Rules())
+		return 0
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tSEVERITY\tSCORE\tTYPE\tTITLE")
+	for _, r := range engine.Rules() {
+		typ := r.Match.Type
+		if typ == "" {
+			typ = "*"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", r.ID, r.Severity, r.Score, typ, r.Title)
+	}
+	tw.Flush()
+	return 0
 }
 
 func cmdReplay(args []string) int {
