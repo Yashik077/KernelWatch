@@ -115,11 +115,16 @@ def analyse(records):
     # recall would be 0 and their precision undefined).
     rule_accuracy = {rid: Counter() for rid in stats["rule_hits"]}
     for actual, matched in stats["labelled"]:
-        for rid in matched:
-            rule_accuracy[rid]["tp" if actual else "fp"] += 1
         for rid, acc in rule_accuracy.items():
-            if rid not in matched:
-                acc["fn" if actual else "tn"] += 1
+            hit = rid in matched
+            if actual and hit:
+                acc["tp"] += 1
+            elif actual:
+                acc["fn"] += 1
+            elif hit:
+                acc["fp"] += 1
+            else:
+                acc["tn"] += 1
     stats["rule_accuracy"] = rule_accuracy
     return stats
 
