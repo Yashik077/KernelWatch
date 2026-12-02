@@ -22,4 +22,4 @@ Tested only on my VM (kernel 6.8).
 - capability and module probes
 - 4 starter rules in rules/default.yaml, per-pid score
 
-Kernelwacth is a prototype, do not run it on machines you care about.
+KernelWatch is a prototype, do not run it on machines you care about.
