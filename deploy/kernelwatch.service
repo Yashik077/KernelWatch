@@ -1,0 +1,40 @@
+[Unit]
+Description=KernelWatch eBPF EDR (educational prototype)
+Documentation=https://github.com/Yashik077/kernelwatch
+After=network.target
+ConditionPathExists=/usr/local/lib/kernelwatch/kernelwatch.bpf.o
+
+[Service]
+Type=simple
+# KernelWatch needs root to load eBPF programs and attach probes.
+ExecStart=/usr/local/bin/kernelwatch run \
+    -obj /usr/local/lib/kernelwatch/kernelwatch.bpf.o \
+    -rules /usr/local/etc/kernelwatch/rules.yaml \
+    -format json \
+    -out /var/log/kernelwatch/events.jsonl \
+    -stats-out /var/log/kernelwatch/stats.jsonl \
+    -stats-interval 30s
+Restart=on-failure
+RestartSec=5
+# Log lines (stats, attached probes) still go to the journal.
+StandardError=journal
+StandardOutput=null
+NoNewPrivileges=false
+RuntimeDirectory=kernelwatch
+StateDirectory=kernelwatch
+
+[Install]
+WantedBy=multi-user.target
+
+# Install:
+#   sudo make
+#   sudo install -Dm755 bin/kernelwatch /usr/local/bin/kernelwatch
+#   sudo install -Dm644 ebpf/kernelwatch.bpf.o /usr/local/lib/kernelwatch/kernelwatch.bpf.o
+#   sudo install -Dm644 rules/default.yaml /usr/local/etc/kernelwatch/rules.yaml
+#   sudo install -Dm644 deploy/kernelwatch.service /etc/systemd/system/kernelwatch.service
+#   sudo mkdir -p /var/log/kernelwatch
+#   sudo systemctl daemon-reload && sudo systemctl enable --now kernelwatch
+#
+# Note: this unit passes -out as a file, so records are appended and never
+# rotated. Use logrotate with copytruncate, or ship the file to your own log
+# pipeline. KernelWatch does not manage its own log files.
