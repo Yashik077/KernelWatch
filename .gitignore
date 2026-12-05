@@ -1,3 +1,24 @@
-bin/
-*.o
+# build output
+/bin/
+/kernelwatch
+*.out
+
+# generated eBPF artifacts (build them with `make bpf`)
 ebpf/vmlinux.h
+ebpf/*.bpf.o
+ebpf/*.o
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# editors / os
+*.swp
+.idea/
+.vscode/
+.DS_Store
+
+# local runtime output
+*.log
+*.jsonl.tmp
