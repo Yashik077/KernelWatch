@@ -173,6 +173,7 @@ schema. A rule looks like this:
 
 Findings add `score` points to the process (pid). Points expire after the
 window; crossing the threshold raises an alert and starts a cooldown.
+See docs/RULES.md for the table of bundled rules and examples.
 
 ## Metrics
 
