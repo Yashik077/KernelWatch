@@ -60,7 +60,7 @@ well or at all, so that its output is not over-trusted.
 ## Reliability and performance
 
 - **Ring buffer overflow**: if the reader cannot keep up, samples are
-  dropped by the kernel silenty. KernelWatch counts decode errors but not
+  dropped by the kernel silently. KernelWatch counts decode errors but not
   lost samples (the ring buffer API used here does not report a drop count).
 - **Overhead metrics are partial**: CPU% and RSS measure the Go collector
   process (via `/proc/self`). The time the kernel spends inside the eBPF
