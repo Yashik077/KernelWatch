@@ -238,7 +238,7 @@ func LoadFile(path string) (*Engine, error) {
 	return Parse(data)
 }
 
-// LoadBuiltin returns the embedded default ruleset.
+// LoadBuiltin returns the embedded default rule set.
 func LoadBuiltin() *Engine {
 	e, err := Parse(builtinYAML)
 	if err != nil {
